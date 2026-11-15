@@ -1,8 +1,9 @@
-# KOReader, repackaged for Android 15 and newer
+# KOReader, repackaged for Android 16
 
-This is a fork of [KOReader](https://github.com/koreader/koreader) that exists
-to carry **one change**: `compileSdk` and `targetSdk` are raised from 30 to 34
-in the `platform/android/luajit-launcher` submodule.
+This is a fork of [KOReader](https://github.com/koreader/koreader) that raises
+`compileSdk` and `targetSdk` from 30 to **36** (Android 16) in the
+`platform/android/luajit-launcher` submodule, plus the toolchain and code
+changes that level requires.
 
 Upstream pins `targetSdk 30` (Android 11) deliberately, so its file browser
 keeps broad access to shared storage. The side effect is that Android 15 and
@@ -33,9 +34,9 @@ the Forgejo generic package registry.
 **From a computer**, with a Forgejo token that has `read:package`:
 
 ```sh
-VERSION=2026.07.2-328-g457a96845_2026-11-14-sdk34   # from the package page
+VERSION=2026.07.2-328-g457a96845_2026-11-15-sdk36   # from the package page
 curl -fL -H "Authorization: token $FORGEJO_TOKEN" \
-    -O "https://forgejo.bobbalisa.org/api/packages/pillarsdotnet/generic/koreader-android-arm64/$VERSION/koreader-android-arm64-${VERSION%-sdk34}.apk"
+    -O "https://forgejo.bobbalisa.org/api/packages/pillarsdotnet/generic/koreader-android-arm64/$VERSION/koreader-android-arm64-${VERSION%-sdk36}.apk"
 adb install koreader-android-arm64-*.apk
 ```
 
@@ -68,33 +69,81 @@ Two things that are easy to get wrong:
   `tools/describe.sh`, which needs the `v[0-9]*` tags. Without them the build
   still succeeds but produces `v0000.00-0-g<hash>` and `versionCode 12`, and
   that low version code makes Android reject the install as a downgrade.
-- **Pin JDK 17.** The submodule's Gradle wrapper is 8.6, which refuses any JDK
-  newer than 21:
+- **Pin JDK 17.** The submodule's Gradle wrapper is 8.13, which does not run
+  on a JDK as new as 25 (the usual distribution default); AGP 8.13 in turn
+  requires at least 17. `JAVA_TOOL_OPTIONS` inherited from the environment also
+  makes Gradle emit a banner that confuses log parsers.
   ```sh
   export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
   unset JAVA_TOOL_OPTIONS
   ```
+- **Expect a large first build.** AGP installs the SDK platform and build-tools
+  matching `compileSdk` on demand, into `base/toolchain/android-sdk-linux`,
+  on top of the ~2 GB NDK and SDK that `kodev` fetches.
 
 `kodev` also treats signing as optional — with `uber-apk-signer` absent it
 warns `APK is unsigned!` and still exits 0, leaving an APK Android will not
 install. CI signs explicitly in `.forgejo/apk-sign`; locally, sign with the
 `apksigner` from `base/toolchain/android-sdk-linux/build-tools/*/`.
 
-## Why 34 and not 36 or 37
+## What this fork actually changes
 
-34 is the ceiling of the pinned toolchain. Each step beyond it pulls in the
-next dependency:
+Raising the SDK level is one line; everything else below is what that line
+drags in. All of it is in the `luajit-launcher` submodule except the last row.
 
-| Target | Also requires |
+| File | Change |
 | --- | --- |
-| `compileSdk 35` | Android Gradle Plugin ≥ 8.6 (currently 8.4.2), Gradle ≥ 8.7 |
-| `compileSdk 36` | AGP ≥ 8.9, Gradle ≥ 8.11 |
-| Android 15+ properly | Native libraries aligned for 16 KB memory pages, needing **NDK r28+** against the pinned **r23c** |
+| `build.gradle` | `compileSdk`/`targetSdk` 30 → 36, `minSdk` 18 → 21, AGP 8.4.2 → 8.13.2, Kotlin 1.9.24 → 2.2.21, androidx core 1.6.0 → 1.13.1, appcompat 1.3.1 → 1.7.0 |
+| `gradle/wrapper/gradle-wrapper.properties` | Gradle 8.6 → 8.13, with the distribution checksum pinned |
+| `app/build.gradle` | `aaptOptions` → `androidResources`, `packagingOptions` → `packaging`, `minSdkVersion`/`targetSdkVersion` → `minSdk`/`targetSdk`, `kotlinOptions` → a `kotlin { compilerOptions { … } }` block, `kotlin-stdlib-jdk7` → `kotlin-stdlib`, and explicit `=` assignment for the seven properties Gradle 8.13 deprecates space-assignment on |
+| `gradle.properties` | `android.enableJetifier` off — nothing here uses a pre-androidx artifact |
+| `AndroidManifest.xml` | `android:enableOnBackInvokedCallback="false"` |
+| `MainActivity.kt` | fullscreen rewritten onto `WindowInsetsControllerCompat`; display-cutout mode set to `shortEdges` |
+| `.forgejo/workflows/apk.yml` | SDK level folded into the toolchain cache key |
 
-That last row is the real work, not a version bump: KOReader is overwhelmingly
-native code, and LuaJIT maps executable memory in ways sensitive to page size.
-16 KB alignment is a Google Play submission requirement and matters on devices
-running 16 KB kernels; it is not a blocker for sideloading on a 4 KB device.
+### Why `minSdk` moved to 21
+
+Upstream ships 18 (Android 4.3) for the sake of very old e-readers. This fork
+only ever builds `android-arm64`, and arm64 did not exist before API 21 —
+koreader-base already compiles its native libraries as
+`aarch64-unknown-linux-android21`. 18 was never truthful on this target.
+
+### Why `MainActivity.kt` had to change
+
+Android 15 (API 35) made `View.setSystemUiVisibility()` a **no-op** for any app
+targeting 35 or higher, and began enforcing edge-to-edge layout. The old
+`SYSTEM_UI_FLAG_*` bit soup still compiles and still runs; it simply does
+nothing, so KOReader would render beneath a visible status bar. There is no way
+to decline: `android:windowOptOutEdgeToEdgeEnforcement` is itself ignored from
+targetSdk 36 on, and the theme's `android:windowFullscreen` goes with it.
+`WindowInsetsControllerCompat` is the supported replacement and is backed by the
+old flags below API 30, so one code path covers `minSdk 21` upward.
+
+`BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE` is the equivalent of the old
+`IMMERSIVE_STICKY`: an edge swipe reveals the bars translucently and they
+retreat by themselves, without resizing the surface under KOReader.
+
+### Why predictive back is switched off
+
+targetSdk 36 turns the predictive back gesture on by default. KOReader's
+`MainActivity` is a `NativeActivity` that consumes `KEYCODE_BACK` in native
+code, so there is no `OnBackInvokedCallback` to migrate to without reworking
+KOReader's own input path. Google documents the manifest opt-out as a migration
+bridge rather than a permanent setting, so expect to revisit this.
+
+## Where the ceiling is now
+
+| Next step | Blocked on |
+| --- | --- |
+| `targetSdk 37` | AGP 9.1.1, which needs Gradle 9 and removes four things this build uses: `kotlinOptions`, the Jetifier flag, `android.nonTransitiveRClass=false` and the `applicationVariants` API. Gradle 9 also drops `Project.setBuildDir`, and `make/android.mk` passes `-PbuildDir=…`. |
+| 16 KB memory pages | **NDK r28+** against the pinned **r23c**, in `koreader-base` — a separate upstream submodule that is *not* forked here, so this cannot be done without forking a third repository. |
+
+The 16 KB row is the one real piece of work, not a version bump: KOReader is
+overwhelmingly native code and LuaJIT maps executable memory in ways sensitive
+to page size. It is a Google Play submission requirement and it matters on a
+device booted with a 16 KB kernel; it is **not** a blocker for sideloading onto
+a 4 KB device, which is what every shipping Pixel still defaults to. Nothing
+here is published to Play, so this is deferred deliberately.
 
 ## Repository layout
 
