@@ -3,7 +3,11 @@
 	url = https://github.com/koreader/koreader-base.git
 [submodule "platform/android/luajit-launcher"]
 	path = platform/android/luajit-launcher
-	url = https://github.com/koreader/android-luajit-launcher.git
+	# Relative to this repository's own origin, so the same entry resolves to
+	# ssh://...:65432/pillarsdotnet/android-luajit-launcher.git for a local
+	# checkout and to https://forgejo.bobbalisa.org/... inside CI, where only
+	# the job token is available. An absolute URL would break one or the other.
+	url = ../android-luajit-launcher.git
 [submodule "test"]
 	path = test
 	url = https://github.com/koreader/test-data.git

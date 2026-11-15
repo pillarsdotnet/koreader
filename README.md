@@ -1,3 +1,137 @@
+# KOReader, repackaged for Android 15 and newer
+
+This is a fork of [KOReader](https://github.com/koreader/koreader) that exists
+to carry **one change**: `compileSdk` and `targetSdk` are raised from 30 to 34
+in the `platform/android/luajit-launcher` submodule.
+
+Upstream pins `targetSdk 30` (Android 11) deliberately, so its file browser
+keeps broad access to shared storage. The side effect is that Android 15 and
+newer refuse a clean install, showing:
+
+> **Unsafe app blocked** — This app was built for an older version of Android
+> and doesn't include the latest privacy protections.
+
+That warning is accurate, not a false positive, and it offers only an
+"Install anyway" override. This fork raises the SDK level so the warning does
+not appear.
+
+## Installing the APK from Forgejo
+
+Every push to `main` builds `android-arm64` and publishes a **signed** APK to
+the Forgejo generic package registry.
+
+**On the phone** (easiest):
+
+1. In Chrome, sign in to <https://forgejo.bobbalisa.org>. The registry is not
+   public, so the download needs that session.
+2. Open the package list:
+   <https://forgejo.bobbalisa.org/pillarsdotnet/-/packages>
+3. Pick `koreader-android-arm64`, newest version, and tap the `.apk` asset.
+4. Chrome will ask to allow installing unknown apps — allow it, then open the
+   downloaded file.
+
+**From a computer**, with a Forgejo token that has `read:package`:
+
+```sh
+VERSION=2026.07.2-328-g457a96845_2026-11-14-sdk34   # from the package page
+curl -fL -H "Authorization: token $FORGEJO_TOKEN" \
+    -O "https://forgejo.bobbalisa.org/api/packages/pillarsdotnet/generic/koreader-android-arm64/$VERSION/koreader-android-arm64-${VERSION%-sdk34}.apk"
+adb install koreader-android-arm64-*.apk
+```
+
+The package version always ends in `-sdk<N>`, recording the `targetSdk` it was
+built against, so two builds of the same upstream commit at different SDK
+levels cannot collide.
+
+### It will not install over an official KOReader build
+
+This fork is signed with a different key than upstream's, so Android treats it
+as a different app and refuses to update one with the other. **Uninstall first**:
+
+```sh
+adb uninstall org.koreader.launcher
+```
+
+That is safe: KOReader keeps its settings, history and OPDS catalogues in
+`/sdcard/koreader`, which an uninstall does not touch. They are picked up again
+on first launch.
+
+## Building locally
+
+```sh
+./kodev release android-arm64
+```
+
+Two things that are easy to get wrong:
+
+- **Use a full clone, not a shallow one.** The version string comes from
+  `tools/describe.sh`, which needs the `v[0-9]*` tags. Without them the build
+  still succeeds but produces `v0000.00-0-g<hash>` and `versionCode 12`, and
+  that low version code makes Android reject the install as a downgrade.
+- **Pin JDK 17.** The submodule's Gradle wrapper is 8.6, which refuses any JDK
+  newer than 21:
+  ```sh
+  export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+  unset JAVA_TOOL_OPTIONS
+  ```
+
+`kodev` also treats signing as optional — with `uber-apk-signer` absent it
+warns `APK is unsigned!` and still exits 0, leaving an APK Android will not
+install. CI signs explicitly in `.forgejo/apk-sign`; locally, sign with the
+`apksigner` from `base/toolchain/android-sdk-linux/build-tools/*/`.
+
+## Why 34 and not 36 or 37
+
+34 is the ceiling of the pinned toolchain. Each step beyond it pulls in the
+next dependency:
+
+| Target | Also requires |
+| --- | --- |
+| `compileSdk 35` | Android Gradle Plugin ≥ 8.6 (currently 8.4.2), Gradle ≥ 8.7 |
+| `compileSdk 36` | AGP ≥ 8.9, Gradle ≥ 8.11 |
+| Android 15+ properly | Native libraries aligned for 16 KB memory pages, needing **NDK r28+** against the pinned **r23c** |
+
+That last row is the real work, not a version bump: KOReader is overwhelmingly
+native code, and LuaJIT maps executable memory in ways sensitive to page size.
+16 KB alignment is a Google Play submission requirement and matters on devices
+running 16 KB kernels; it is not a blocker for sideloading on a 4 KB device.
+
+## Repository layout
+
+- `master` — clean mirror of upstream, no local commits.
+- `main` — this fork's branch: the SDK bump plus `.forgejo/`. CI runs from here.
+
+To rebase onto a new upstream release:
+
+```sh
+git fetch upstream --tags
+git rebase upstream/master          # in this repository
+git -C platform/android/luajit-launcher fetch upstream
+git -C platform/android/luajit-launcher rebase upstream/master
+```
+
+`.gitmodules` points `luajit-launcher` at a **relative** URL
+(`../android-luajit-launcher.git`) so it resolves over SSH for a local checkout
+and over HTTPS inside CI, where only the job token exists.
+
+### CI secrets
+
+The `APK` workflow needs three Actions secrets:
+
+| Secret | What |
+| --- | --- |
+| `REGISTRY_TOKEN` | Forgejo token with `write:package` |
+| `ANDROID_KEYSTORE_B64` | `base64 -w0 ~/.config/koreader-signing/koreader-release.jks` |
+| `ANDROID_KEYSTORE_PASS` | contents of `~/.config/koreader-signing/keystore-password` |
+
+The signing key is **not** in this repository and must not be. Losing it means
+future builds cannot update an installed copy; back it up alongside the
+password.
+
+---
+
+*Upstream README follows.*
+
 [![KOReader](https://raw.githubusercontent.com/koreader/koreader.github.io/master/koreader-logo.png)](https://koreader.rocks)
 
 #### KOReader is a document viewer primarily aimed at e-ink readers.
