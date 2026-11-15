@@ -1,6 +1,11 @@
 [submodule "koreader-base"]
 	path = base
-	url = https://github.com/koreader/koreader-base.git
+	# Relative, for the same reason as luajit-launcher below: it resolves to
+	# ssh://...:65432/pillarsdotnet/koreader-base.git for a local checkout and
+	# to https://forgejo.bobbalisa.org/... inside CI, where only the job token
+	# exists. This fork carries the NDK r28c bump for 16 KB page support, so
+	# the commits referenced here do not exist on GitHub.
+	url = ../koreader-base.git
 [submodule "platform/android/luajit-launcher"]
 	path = platform/android/luajit-launcher
 	# Relative to this repository's own origin, so the same entry resolves to
