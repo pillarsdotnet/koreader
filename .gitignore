@@ -41,3 +41,10 @@ i18n
 /.cproject
 /.project
 .gitignore~
+
+# JVM crash artefacts. Gradle's default daemon args include
+# -XX:+HeapDumpOnOutOfMemoryError, so an OOM in the build drops a heap dump of
+# several hundred MB straight into the repository root, where `git add -A`
+# will happily commit it. One did: a 521 MB java_pid*.hprof reached main on
+# 2026-11-15 and had to be removed with a history rewrite.
+*.hprof
