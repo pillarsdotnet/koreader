@@ -108,7 +108,7 @@ update-apk: all
 		--project-dir='$(abspath $(ANDROID_LAUNCHER_DIR))' \
 		--project-cache-dir='$(abspath $(ANDROID_LAUNCHER_BUILD)/gradle)' \
 		-PassetsPath='$(abspath $(ANDROID_ASSETS))' \
-		-PbuildDir='$(abspath $(ANDROID_LAUNCHER_BUILD))' \
+		-PkoBuildDir='$(abspath $(ANDROID_LAUNCHER_BUILD))' \
 		-PlibsPath='$(abspath $(dir $(ANDROID_LIBS)))' \
 		-PsevenZipLib='$(if $(MONOLIBTIC),koreader-monolibtic,7z)' \
 		-PprojectName='KOReader' \
@@ -116,7 +116,18 @@ update-apk: all
 		-PversName='$(ANDROID_NAME)' \
 		$(GRADLE_FLAGS) \
 		'app:assemble$(ANDROID_ARCH)$(ANDROID_FLAVOR)$(if $(KODEBUG),Debug,Release)'
-	cp $(ANDROID_LAUNCHER_BUILD)/outputs/apk/$(ANDROID_ARCH)$(ANDROID_FLAVOR)/$(if $(KODEBUG),debug,release)/NativeActivity.apk $(ANDROID_APK)
+	# -PbuildDir used to work because Gradle translated the property into
+	# Project.setBuildDir. Gradle 9 removed that setter, so the property would
+	# be accepted and silently ignored and the APK would land in the default
+	# build/ directory instead. build.gradle now reads -PkoBuildDir explicitly.
+	#
+	# The APK is located by glob rather than by name: renaming the output to
+	# NativeActivity.apk needed the applicationVariants API, which AGP 9
+	# removed and whose replacement cannot rename an APK at all.
+	apk_dir='$(ANDROID_LAUNCHER_BUILD)/outputs/apk/$(ANDROID_ARCH)$(ANDROID_FLAVOR)/$(if $(KODEBUG),debug,release)'; \
+	built=$$(find "$$apk_dir" -maxdepth 1 -name '*.apk' -print | sort | head -1); \
+	[ -n "$$built" ] || { echo "FATAL: no APK produced in $$apk_dir" >&2; exit 1; }; \
+	cp "$$built" $(ANDROID_APK)
 	# Upstream calls uber-apk-signer here, optionally:
 	#   type -P uber-apk-signer >/dev/null && uber-apk-signer ... || echo 'WARNING: ... unsigned!'
 	# That exits 0 either way, so the build reports success while producing an
