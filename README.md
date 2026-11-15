@@ -142,7 +142,7 @@ three are in this repository.
 
 | File | Change |
 | --- | --- |
-| `build.gradle` | `compileSdk`/`targetSdk` 30 → 37, `minSdk` 18 → 21, AGP 8.4.2 → 9.5.1, Kotlin 1.9.24 → 2.4.21, androidx core 1.6.0 → 1.13.1, appcompat 1.3.1 → 1.7.0; reads `-PkoBuildDir` because Gradle 9 removed `Project.setBuildDir` |
+| `build.gradle` | `compileSdk`/`targetSdk` 30 → 37, `minSdk` 18 → 24, AGP 8.4.2 → 9.5.1, Kotlin 1.9.24 → 2.4.21, androidx core 1.6.0 → 1.13.1, appcompat 1.3.1 → 1.7.0; reads `-PkoBuildDir` because Gradle 9 removed `Project.setBuildDir` |
 | `gradle/wrapper/gradle-wrapper.properties` | Gradle 8.6 → 9.9.1, with the distribution checksum pinned |
 | `app/build.gradle` | the `kotlin-android` plugin **removed** (AGP 9 has built-in Kotlin and errors if it is applied), `aaptOptions` → `androidResources`, `packagingOptions` → `packaging`, `kotlinOptions` → a `kotlin { compilerOptions { … } }` block, `kotlin-stdlib-jdk7` → `kotlin-stdlib`, the `applicationVariants` output-renaming block dropped, explicit `=` for every DSL property, and dependency versions qualified as `rootProject.ext.*` |
 | `gradle.properties` | `android.enableJetifier` off — nothing here uses a pre-androidx artifact |
@@ -152,12 +152,34 @@ three are in this repository.
 | `make/android.mk` | signs via `tools/sign-apk.sh` instead of the optional `uber-apk-signer`, and a signing failure now fails the build |
 | `tools/sign-apk.sh` | **new** — zipalign + apksigner with the SDK's own tools |
 
-### Why `minSdk` moved to 21
+### Why `minSdk` moved to 24
 
 Upstream ships 18 (Android 4.3) for the sake of very old e-readers. This fork
-only ever builds `android-arm64`, and arm64 did not exist before API 21 —
-koreader-base already compiles its native libraries as
-`aarch64-unknown-linux-android21`. 18 was never truthful on this target.
+only ever builds `android-arm64`, where 18 was never truthful: arm64 did not
+exist before API 21, and koreader-base compiles its native libraries as
+`aarch64-unknown-linux-android21`.
+
+24 rather than 21 so the APK need not carry a **v1 (JAR) signature**. v1
+structurally cannot protect the `META-INF` entries AGP adds, so every build
+reported `WARNING: … not protected by signature`, and v1 is needed only below
+API 24, where APK Signature Scheme v2 does not exist. At `minSdk 24`
+`apksigner` drops v1 by itself — it reads `minSdkVersion` from the APK — so
+`tools/sign-apk.sh` needed no change:
+
+```
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+```
+
+The cost is dropping Android 5.0–6.0, irrelevant to a fork that exists to run
+on Android 17. The **native** libraries deliberately stay on API 21: building
+them below `minSdk` is always safe, while lowering that target would invalidate
+every object in the shared ccache for nothing.
+
+Fourteen `SDK_INT` checks in the Kotlin sources are now always true. They are
+left alone — lint reports them as warnings, not errors, and rewriting
+upstream's version guards would add rebase divergence for no behavioural gain.
 
 ### Why `MainActivity.kt` had to change
 
