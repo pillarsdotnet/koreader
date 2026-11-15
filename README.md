@@ -83,8 +83,25 @@ Two things that are easy to get wrong:
 
 `kodev` also treats signing as optional — with `uber-apk-signer` absent it
 warns `APK is unsigned!` and still exits 0, leaving an APK Android will not
-install. CI signs explicitly in `.forgejo/apk-sign`; locally, sign with the
-`apksigner` from `base/toolchain/android-sdk-linux/build-tools/*/`.
+install. CI signs explicitly in `.forgejo/apk-sign`; locally:
+
+```sh
+BT=base/toolchain/android-sdk-linux/build-tools/35.0.0
+SIGNDIR=~/.config/koreader-signing
+APK=$(find . -maxdepth 1 -name 'koreader-android-arm64*.apk' | sort | tail -1)
+ALIGNED=$(mktemp -t aligned.XXXXXX.apk)
+"$BT/zipalign" -p -f 4 "$APK" "$ALIGNED"
+KSPASS=$(< "$SIGNDIR/keystore-password") "$BT/apksigner" sign \
+    --ks "$SIGNDIR/koreader-release.jks" --ks-key-alias koreader \
+    --ks-pass env:KSPASS --key-pass env:KSPASS --out "$APK" "$ALIGNED"
+"$BT/apksigner" verify --verbose --print-certs "$APK"
+```
+
+Use `env:`, not `file:`. `apksigner` reads one password per **line** from a
+file, so a single-line password file cannot serve both `--ks-pass` and
+`--key-pass` — the second read hits EOF and signing fails with
+`end of file reached in <file>`. And prefer `env:` over `pass:`, which puts the
+password in `argv` where any process on the machine can read it.
 
 ## What this fork actually changes
 
@@ -142,8 +159,9 @@ The 16 KB row is the one real piece of work, not a version bump: KOReader is
 overwhelmingly native code and LuaJIT maps executable memory in ways sensitive
 to page size. It is a Google Play submission requirement and it matters on a
 device booted with a 16 KB kernel; it is **not** a blocker for sideloading onto
-a 4 KB device, which is what every shipping Pixel still defaults to. Nothing
-here is published to Play, so this is deferred deliberately.
+a 4 KB device. Pixels still boot 4 KB by default — 16 KB is an opt-in
+"Boot with 16KB page size" toggle in developer options — and nothing here is
+published to Play, so this is deferred deliberately rather than overlooked.
 
 ## Repository layout
 
