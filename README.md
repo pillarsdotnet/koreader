@@ -65,10 +65,15 @@ on first launch.
 
 Two things that are easy to get wrong:
 
-- **Use a full clone, not a shallow one.** The version string comes from
-  `tools/describe.sh`, which needs the `v[0-9]*` tags. Without them the build
-  still succeeds but produces `v0000.00-0-g<hash>` and `versionCode 12`, and
-  that low version code makes Android reject the install as a downgrade.
+- **The `v[0-9]*` tags must be reachable, or the build is silently useless.**
+  `tools/describe.sh` needs them; without them the build still *succeeds* but
+  produces `v0000.00-0-g<hash>` and `versionCode 12`, which Android then rejects
+  as a downgrade over any real build. Two ways to lose them:
+  a shallow clone (hence `fetch-depth: 0` in CI), and — easier to miss — a
+  **remote with no tags at all**, because `git push` pushes branches only.
+  After creating these repositories, `git push origin --tags` is a required
+  step, not housekeeping. `.forgejo/apk-upload` now refuses to publish a
+  `v0000.00` build rather than let one reach the registry.
 - **Pin JDK 17.** The submodule's Gradle wrapper is 8.13, which does not run
   on a JDK as new as 25 (the usual distribution default); AGP 8.13 in turn
   requires at least 17. `JAVA_TOOL_OPTIONS` inherited from the environment also
