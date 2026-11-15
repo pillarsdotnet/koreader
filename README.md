@@ -1,7 +1,7 @@
-# KOReader, repackaged for Android 16
+# KOReader, repackaged for Android 17
 
 This is a fork of [KOReader](https://github.com/koreader/koreader) that raises
-`compileSdk` and `targetSdk` from 30 to **36** (Android 16) in the
+`compileSdk` and `targetSdk` from 30 to **37** (Android 17) in the
 `platform/android/luajit-launcher` submodule, plus the toolchain and code
 changes that level requires.
 
@@ -34,9 +34,9 @@ the Forgejo generic package registry.
 **From a computer**, with a Forgejo token that has `read:package`:
 
 ```sh
-VERSION=2026.07.2-328-g457a96845_2026-11-15-sdk36   # from the package page
+VERSION=2026.07.2-348-g761fd62f2_2026-11-15-sdk37   # from the package page
 curl -fL -H "Authorization: token $FORGEJO_TOKEN" \
-    -O "https://forgejo.bobbalisa.org/api/packages/pillarsdotnet/generic/koreader-android-arm64/$VERSION/koreader-android-arm64-${VERSION%-sdk36}.apk"
+    -O "https://forgejo.bobbalisa.org/api/packages/pillarsdotnet/generic/koreader-android-arm64/$VERSION/koreader-android-arm64-${VERSION%-sdk37}.apk"
 adb install koreader-android-arm64-*.apk
 ```
 
@@ -74,8 +74,8 @@ Two things that are easy to get wrong:
   After creating these repositories, `git push origin --tags` is a required
   step, not housekeeping. `.forgejo/apk-upload` now refuses to publish a
   `v0000.00` build rather than let one reach the registry.
-- **Pin JDK 17.** The submodule's Gradle wrapper is 8.13, which does not run
-  on a JDK as new as 25 (the usual distribution default); AGP 8.13 in turn
+- **Pin JDK 17.** The submodule's Gradle wrapper is 9.9.1, which does not run
+  on a JDK as new as 25 (the usual distribution default); AGP 9.5 in turn
   requires at least 17. `JAVA_TOOL_OPTIONS` inherited from the environment also
   makes Gradle emit a banner that confuses log parsers.
   ```sh
@@ -142,9 +142,9 @@ three are in this repository.
 
 | File | Change |
 | --- | --- |
-| `build.gradle` | `compileSdk`/`targetSdk` 30 → 36, `minSdk` 18 → 21, AGP 8.4.2 → 8.13.2, Kotlin 1.9.24 → 2.2.21, androidx core 1.6.0 → 1.13.1, appcompat 1.3.1 → 1.7.0 |
-| `gradle/wrapper/gradle-wrapper.properties` | Gradle 8.6 → 8.13, with the distribution checksum pinned |
-| `app/build.gradle` | `aaptOptions` → `androidResources`, `packagingOptions` → `packaging`, `minSdkVersion`/`targetSdkVersion` → `minSdk`/`targetSdk`, `kotlinOptions` → a `kotlin { compilerOptions { … } }` block, `kotlin-stdlib-jdk7` → `kotlin-stdlib`, and explicit `=` assignment for the seven properties Gradle 8.13 deprecates space-assignment on |
+| `build.gradle` | `compileSdk`/`targetSdk` 30 → 37, `minSdk` 18 → 21, AGP 8.4.2 → 9.5.1, Kotlin 1.9.24 → 2.4.21, androidx core 1.6.0 → 1.13.1, appcompat 1.3.1 → 1.7.0; reads `-PkoBuildDir` because Gradle 9 removed `Project.setBuildDir` |
+| `gradle/wrapper/gradle-wrapper.properties` | Gradle 8.6 → 9.9.1, with the distribution checksum pinned |
+| `app/build.gradle` | the `kotlin-android` plugin **removed** (AGP 9 has built-in Kotlin and errors if it is applied), `aaptOptions` → `androidResources`, `packagingOptions` → `packaging`, `kotlinOptions` → a `kotlin { compilerOptions { … } }` block, `kotlin-stdlib-jdk7` → `kotlin-stdlib`, the `applicationVariants` output-renaming block dropped, explicit `=` for every DSL property, and dependency versions qualified as `rootProject.ext.*` |
 | `gradle.properties` | `android.enableJetifier` off — nothing here uses a pre-androidx artifact |
 | `AndroidManifest.xml` | `android:enableOnBackInvokedCallback="false"` |
 | `MainActivity.kt` | **`registerReceiver` given an explicit export flag** — without it the app crashed on every launch; fullscreen rewritten onto `WindowInsetsControllerCompat`; display-cutout mode set to `shortEdges` |
@@ -257,23 +257,63 @@ protocol is the one thing static comparison cannot settle.
 
 ## Where the ceiling is now
 
+`targetSdk 37` is reached. One item remains, and it is the only one that was
+ever real work rather than a version bump.
+
 | Next step | Blocked on |
 | --- | --- |
-| `targetSdk 37` | AGP 9.1.1, which needs Gradle 9 and removes four things this build uses: `kotlinOptions`, the Jetifier flag, `android.nonTransitiveRClass=false` and the `applicationVariants` API. Gradle 9 also drops `Project.setBuildDir`, and `make/android.mk` passes `-PbuildDir=…`. |
-| 16 KB memory pages | **NDK r28+** against the pinned **r23c**, in `koreader-base` — a separate upstream submodule that is *not* forked here, so this cannot be done without forking a third repository. |
+| 16 KB memory pages | **NDK r28c** against the pinned **r23c** — a jump from clang 12 to clang 19 across every third-party library KOReader builds. In progress in the `koreader-base` fork. |
+| `targetSdk 38` | Nothing known yet; API 38 is not released. |
 
-The 16 KB row is the one real piece of work, not a version bump: KOReader is
-overwhelmingly native code and LuaJIT maps executable memory in ways sensitive
-to page size. It is a Google Play submission requirement and it matters on a
-device booted with a 16 KB kernel; it is **not** a blocker for sideloading onto
-a 4 KB device. Pixels still boot 4 KB by default — 16 KB is an opt-in
-"Boot with 16KB page size" toggle in developer options — and nothing here is
-published to Play, so this is deferred deliberately rather than overlooked.
+### Why AGP 9 was a break, not a bump
+
+Worth recording, because the failures are indirect and a future rebase will
+meet them again:
+
+- **The `kotlin-android` plugin is an error now.** AGP 9 has built-in Kotlin
+  and refuses `org.jetbrains.kotlin.android` outright.
+- **Groovy space-assignment no longer sets Android DSL properties.** The
+  symptom is not a syntax error but `project ':app' does not specify
+  compileSdk`, with the line plainly present.
+- **`android.enableJetifier`, `nonTransitiveRClass` and `nonFinalResIds` are
+  gone.** AGP 9 behaves as though the R-class flags were true.
+- **The `applicationVariants` API is gone**, and its replacement cannot rename
+  an APK — hence the glob in `make/android.mk`.
+- **Gradle 9 removed `Project.setBuildDir`.** `-PbuildDir` would now be
+  accepted and silently ignored, leaving the APK where nothing looks for it.
+  Hence `-PkoBuildDir`, read explicitly.
+- **Implicit parent-project property lookup is deprecated** and fails in
+  Gradle 10, so dependency versions are qualified `rootProject.ext.*`.
+
+### The 16 KB gap, measured
+
+Every shipped library is still 4 KB-aligned:
+
+```
+$ readelf -lW lib/arm64-v8a/libluajit.so | awk '$1=="LOAD"{print $NF; exit}'
+0x1000                      # 16 KB support needs 0x4000
+```
+
+This is the one piece of genuine work left: KOReader is overwhelmingly native
+code and LuaJIT maps executable memory in ways sensitive to page size. It is a
+Google Play submission requirement and it matters on a device booted with a
+16 KB kernel; it is **not** a blocker for sideloading onto a 4 KB device.
+Pixels still boot 4 KB by default — 16 KB is an opt-in "Boot with 16KB page
+size" toggle in developer options, and enabling it requires a device wipe — and
+nothing here is published to Play.
 
 ## Repository layout
 
+Three repositories are forked, each with the same two branches:
+
+| Fork | Carries |
+| --- | --- |
+| `pillarsdotnet/koreader` | this repository: `make/android.mk`, `tools/sign-apk.sh`, `.forgejo/` |
+| `pillarsdotnet/android-luajit-launcher` | the SDK level, the AGP 9 toolchain and the Android code changes |
+| `pillarsdotnet/koreader-base` | the NDK bump for 16 KB page support |
+
 - `master` — clean mirror of upstream, no local commits.
-- `main` — this fork's branch: the SDK bump plus `.forgejo/`. CI runs from here.
+- `main` — this fork's work. CI runs from here.
 
 To rebase onto a new upstream release:
 
@@ -282,11 +322,15 @@ git fetch upstream --tags
 git rebase upstream/master          # in this repository
 git -C platform/android/luajit-launcher fetch upstream
 git -C platform/android/luajit-launcher rebase upstream/master
+git -C base fetch upstream
+git -C base rebase upstream/master
 ```
 
-`.gitmodules` points `luajit-launcher` at a **relative** URL
-(`../android-luajit-launcher.git`) so it resolves over SSH for a local checkout
-and over HTTPS inside CI, where only the job token exists.
+`.gitmodules` points the forked submodules at **relative** URLs
+(`../android-luajit-launcher.git`, `../koreader-base.git`) so they resolve over
+SSH for a local checkout and over HTTPS inside CI, where only the job token
+exists. The submodules upstream owns outright — `l10n`, `resources/fonts`,
+`test` — still point at GitHub.
 
 ### CI secrets
 
