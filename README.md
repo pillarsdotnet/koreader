@@ -257,13 +257,52 @@ protocol is the one thing static comparison cannot settle.
 
 ## Where the ceiling is now
 
-`targetSdk 37` is reached. One item remains, and it is the only one that was
-ever real work rather than a version bump.
+Nothing is outstanding. `targetSdk 37` is reached and the native libraries are
+16 KB-page aligned.
 
-| Next step | Blocked on |
+| Was blocked on | Outcome |
 | --- | --- |
-| 16 KB memory pages | **NDK r28c** against the pinned **r23c** — a jump from clang 12 to clang 19 across every third-party library KOReader builds. In progress in the `koreader-base` fork. |
-| `targetSdk 38` | Nothing known yet; API 38 is not released. |
+| `targetSdk 37` | Done. AGP 9.5.1 on Gradle 9.9.1, Kotlin 2.4.21. |
+| 16 KB memory pages | Done. NDK r23c → **r28c** (clang 12 → 19) in the `koreader-base` fork. |
+| `targetSdk 38` | API 38 is not released. |
+
+### 16 KB pages, measured
+
+From NDK r27 the linker defaults to `-z max-page-size=16384`, so the fix was
+the toolchain rather than the source. Read out of the built APK:
+
+```
+libioctl.so                0x1000 -> 0x4000
+libkoreader-monolibtic.so  0x1000 -> 0x4000
+libluajit-launcher.so      0x1000 -> 0x4000
+libluajit.so               0x1000 -> 0x4000
+libsdcv.so                 0x1000 -> 0x4000
+```
+
+This README previously called that "the one real piece of work, not a version
+bump", expecting a seven-major-version compiler jump to fight every third-party
+library KOReader builds. It did not. clang 19 produced **one** error in the
+whole tree, and not in third-party code:
+
+```
+jni/main.c:87: error: 'ALooper_pollAll' is unavailable: obsoleted in Android 1
+```
+
+mupdf, crengine, djvulibre, tesseract, leptonica, libressl, glib, harfbuzz,
+freetype and LuaJIT all compiled clean. The cost was the toolchain pin and one
+event loop.
+
+That one fix is not a rename, and a future rebase should not "simplify" it
+back. `ALooper_pollAll` dispatched callback-registered descriptors internally
+and never surfaced them, so it returned an identifier (`>= 0`) or a negative
+status. `ALooper_pollOnce` also returns `ALOOPER_POLL_CALLBACK` (-2). Under the
+original `>= 0` loop condition that value ends the wait loop, and KOReader goes
+on to launch its Lua assets *before the window is ready* — an intermittent
+startup race. `POLL_CALLBACK` has to mean "keep waiting", explicitly.
+
+`NDKABI` for 32-bit also moves 18 → 21: the NDK removed every API level below
+21 in r26, so r28c ships no sysroot for 18 at all. Upstream's 18 was already
+untrue for arm64.
 
 ### Why AGP 9 was a break, not a bump
 
