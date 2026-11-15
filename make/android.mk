@@ -117,7 +117,24 @@ update-apk: all
 		$(GRADLE_FLAGS) \
 		'app:assemble$(ANDROID_ARCH)$(ANDROID_FLAVOR)$(if $(KODEBUG),Debug,Release)'
 	cp $(ANDROID_LAUNCHER_BUILD)/outputs/apk/$(ANDROID_ARCH)$(ANDROID_FLAVOR)/$(if $(KODEBUG),debug,release)/NativeActivity.apk $(ANDROID_APK)
-	type -P uber-apk-signer >/dev/null && uber-apk-signer --overwrite --apks $(ANDROID_APK) || echo 'WARNING: uber-apk-signer not found, APK is unsigned!'
+	# Upstream calls uber-apk-signer here, optionally:
+	#   type -P uber-apk-signer >/dev/null && uber-apk-signer ... || echo 'WARNING: ... unsigned!'
+	# That exits 0 either way, so the build reports success while producing an
+	# APK Android refuses to install -- and because && and || chain, a
+	# uber-apk-signer that was present but FAILED gave the same "not found"
+	# message and still exited 0. This fork signs with the SDK's own apksigner
+	# and zipalign, which the build has already downloaded, and a failure to
+	# sign fails the build. See tools/sign-apk.sh for the key material it looks
+	# for and for ANDROID_SIGN=0, which skips signing deliberately.
+	#
+	# Debug variants are left alone: AGP already signs those with the SDK debug
+	# keystore, and re-signing them with the release key would only make them
+	# refuse to replace each other.
+	if [ -n '$(KODEBUG)' ]; then \
+	    echo 'Debug build: already signed by AGP with the SDK debug keystore.'; \
+	else \
+	    ./tools/sign-apk.sh '$(ANDROID_APK)'; \
+	fi
 
 update: update-apk
 

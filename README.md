@@ -86,32 +86,59 @@ Two things that are easy to get wrong:
   matching `compileSdk` on demand, into `base/toolchain/android-sdk-linux`,
   on top of the ~2 GB NDK and SDK that `kodev` fetches.
 
-`kodev` also treats signing as optional — with `uber-apk-signer` absent it
-warns `APK is unsigned!` and still exits 0, leaving an APK Android will not
-install. CI signs explicitly in `.forgejo/apk-sign`; locally:
+### Signing is part of the build, not an afterthought
+
+`./kodev release android-arm64` signs the APK itself, as the last action of
+`update-apk`. There is nothing extra to run and no separate CI step: a local
+build and the Forgejo job take the identical code path through
+`tools/sign-apk.sh`, so they cannot drift apart.
+
+By default it reads:
+
+| | |
+| --- | --- |
+| key | `~/.config/koreader-signing/koreader-release.jks` |
+| password | `~/.config/koreader-signing/keystore-password` |
+| alias | `koreader` |
+
+Override with `ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASS_FILE`,
+`ANDROID_KEYSTORE_PASS` and `ANDROID_KEY_ALIAS`; CI instead supplies
+`ANDROID_KEYSTORE_B64`. `ANDROID_SIGN=0` skips signing and says so loudly.
+Debug builds are left alone, because AGP already signs those with the SDK debug
+keystore.
+
+**If signing fails, the build fails.** That is the point. Upstream calls
+`uber-apk-signer` — a third-party wrapper around the SDK's own `zipalign` and
+`apksigner` — and treats it as optional:
 
 ```sh
-BT=base/toolchain/android-sdk-linux/build-tools/35.0.0
-SIGNDIR=~/.config/koreader-signing
-APK=$(find . -maxdepth 1 -name 'koreader-android-arm64*.apk' | sort | tail -1)
-ALIGNED=$(mktemp -t aligned.XXXXXX.apk)
-"$BT/zipalign" -p -f 4 "$APK" "$ALIGNED"
-KSPASS=$(< "$SIGNDIR/keystore-password") "$BT/apksigner" sign \
-    --ks "$SIGNDIR/koreader-release.jks" --ks-key-alias koreader \
-    --ks-pass env:KSPASS --key-pass env:KSPASS --out "$APK" "$ALIGNED"
-"$BT/apksigner" verify --verbose --print-certs "$APK"
+type -P uber-apk-signer >/dev/null && uber-apk-signer --overwrite --apks $(APK) \
+    || echo 'WARNING: uber-apk-signer not found, APK is unsigned!'
 ```
 
-Use `env:`, not `file:`. `apksigner` reads one password per **line** from a
-file, so a single-line password file cannot serve both `--ks-pass` and
-`--key-pass` — the second read hits EOF and signing fails with
-`end of file reached in <file>`. And prefer `env:` over `pass:`, which puts the
-password in `argv` where any process on the machine can read it.
+That exits 0 whether or not anything was signed, so `kodev release` reports
+success while emitting an APK Android refuses to install. And because `&&` and
+`||` chain, a `uber-apk-signer` that *was* installed but then *failed* produced
+the identical "not found" message and still exited 0. This fork uses the SDK's
+own tools, which the build has already downloaded, so there is no extra
+dependency — and a failure is a failure.
+
+Two traps worth knowing if you ever invoke `apksigner` by hand:
+
+- **Use `env:`, not `pass:`.** `pass:` puts the password in `argv`, where
+  `/proc/<pid>/cmdline` exposes it to every process on the machine.
+- **`file:` will not work.** `apksigner` reads one password per *line*, so a
+  single-line password file cannot serve both `--ks-pass` and `--key-pass`;
+  the second read hits EOF and signing dies with `end of file reached in
+  <file>`. A password that merely *ends* in a newline fails differently and
+  just as opaquely, with `keystore password was incorrect` — which is how a CI
+  run failed on 2026-11-15. `tools/sign-apk.sh` strips CR/LF for that reason.
 
 ## What this fork actually changes
 
 Raising the SDK level is one line; everything else below is what that line
-drags in. All of it is in the `luajit-launcher` submodule except the last row.
+drags in. The first six rows are in the `luajit-launcher` submodule; the last
+three are in this repository.
 
 | File | Change |
 | --- | --- |
@@ -121,7 +148,9 @@ drags in. All of it is in the `luajit-launcher` submodule except the last row.
 | `gradle.properties` | `android.enableJetifier` off — nothing here uses a pre-androidx artifact |
 | `AndroidManifest.xml` | `android:enableOnBackInvokedCallback="false"` |
 | `MainActivity.kt` | **`registerReceiver` given an explicit export flag** — without it the app crashed on every launch; fullscreen rewritten onto `WindowInsetsControllerCompat`; display-cutout mode set to `shortEdges` |
-| `.forgejo/workflows/apk.yml` | SDK level folded into the toolchain cache key |
+| `.forgejo/workflows/apk.yml` | SDK level folded into the toolchain cache key; caches restored/saved as separate steps so a failed run still keeps them; `CCACHE_DIR` pinned |
+| `make/android.mk` | signs via `tools/sign-apk.sh` instead of the optional `uber-apk-signer`, and a signing failure now fails the build |
+| `tools/sign-apk.sh` | **new** — zipalign + apksigner with the SDK's own tools |
 
 ### Why `minSdk` moved to 21
 
@@ -223,6 +252,14 @@ The `APK` workflow needs three Actions secrets:
 | `REGISTRY_TOKEN` | Forgejo token with `write:package` |
 | `ANDROID_KEYSTORE_B64` | `base64 -w0 ~/.config/koreader-signing/koreader-release.jks` |
 | `ANDROID_KEYSTORE_PASS` | contents of `~/.config/koreader-signing/keystore-password` |
+
+A password pasted from that file carries its **trailing newline**, and
+`apksigner` counts the newline as part of the password — reporting only
+`keystore password was incorrect`, which looks identical to a genuinely wrong
+one. That cost a CI run on 2026-11-15. `tools/sign-apk.sh` strips CR/LF from
+both secrets, so the paste is forgiving now, and it prints a 16-hex SHA-256
+prefix of each so CI and local values can be compared without ever printing
+them.
 
 The signing key is **not** in this repository and must not be. Losing it means
 future builds cannot update an installed copy; back it up alongside the
