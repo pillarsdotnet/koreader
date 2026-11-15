@@ -148,7 +148,7 @@ three are in this repository.
 | `gradle.properties` | `android.enableJetifier` off — nothing here uses a pre-androidx artifact |
 | `AndroidManifest.xml` | `android:enableOnBackInvokedCallback="false"` |
 | `MainActivity.kt` | **`registerReceiver` given an explicit export flag** — without it the app crashed on every launch; fullscreen rewritten onto `WindowInsetsControllerCompat`; display-cutout mode set to `shortEdges` |
-| `.forgejo/workflows/apk.yml` | SDK level folded into the toolchain cache key; caches restored/saved as separate steps so a failed run still keeps them; `CCACHE_DIR` pinned |
+| `.forgejo/workflows/apk.yml` | caching rebuilt — see below; `actions/cache` at v6 |
 | `make/android.mk` | signs via `tools/sign-apk.sh` instead of the optional `uber-apk-signer`, and a signing failure now fails the build |
 | `tools/sign-apk.sh` | **new** — zipalign + apksigner with the SDK's own tools |
 
@@ -209,6 +209,51 @@ targetSdk 36 turns the predictive back gesture on by default. KOReader's
 code, so there is no `OnBackInvokedCallback` to migrate to without reworking
 KOReader's own input path. Google documents the manifest opt-out as a migration
 bridge rather than a permanent setting, so expect to revisit this.
+
+## CI build time
+
+A full run went from **9.3 minutes to ~2.5**, entirely by fixing caches that
+were configured but had never once worked.
+
+| | |
+| --- | --- |
+| no caches | 9.3 min |
+| toolchain cache working | 4.0 min |
+| + ccache working | 3.7 min |
+| + Gradle cache working | **~2.5 min** |
+
+Four things were wrong, and each was silent:
+
+- **Nothing was ever saved.** `actions/cache` writes in a post-step gated on
+  job success, and every run was failing at signing, so each one discarded a
+  freshly downloaded 2.3 GB toolchain and a full ccache. Restore and save are
+  now separate steps, with the saves at the end of the job under `always()`.
+- **ccache pointed at a directory that does not exist.** The workflow cached
+  `~/.ccache`, the pre-4.0 location; the image ships ccache 4.9, which uses
+  `~/.cache/ccache`. Every build recompiled the whole native tree while
+  appearing to have a compiler cache. `CCACHE_DIR` is pinned to `/ccache` now,
+  absolute, so the two cannot drift apart again.
+- **`GRADLE_USER_HOME` was not cached at all**, so every run re-downloaded the
+  ~130 MB Gradle distribution plus AGP, Kotlin and androidx. Pinned to
+  `/gradle`, with `caches/modules-2` and `wrapper/dists` cached — not the whole
+  directory, which would drag in daemon logs and lock files that change every
+  run.
+- **The toolchain cache key ignored the SDK level.** AGP installs the platform
+  and build-tools matching `compileSdk` on demand, and `actions/cache` does not
+  re-save on a key hit, so a `compileSdk` bump would re-download the new
+  platform forever. `build.gradle` is in the key now.
+
+**Gradle's configuration cache is deliberately not cached.** `make/android.mk`
+passes the version as `-PversCode`/`-PversName` from `git describe`, and Gradle
+discards that cache whenever a Gradle property changes. Every CI run builds a
+new commit, so it misses by construction — the log says so verbatim. Reusing it
+would mean changing how the version reaches Gradle, for about 49 seconds.
+
+`actions/cache` is pinned at **v6**. v4.3.0's bundled `dist` still contains
+`require("punycode")`, and the runner executes it on Node 24, so every run
+printed three `DEP0040` deprecation warnings. v5 and v6 contain no reference to
+punycode. Both were verified at runtime before adopting, because the cache
+protocol is the one thing static comparison cannot settle.
 
 ## Where the ceiling is now
 
