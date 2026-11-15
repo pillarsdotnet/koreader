@@ -115,7 +115,7 @@ drags in. All of it is in the `luajit-launcher` submodule except the last row.
 | `app/build.gradle` | `aaptOptions` → `androidResources`, `packagingOptions` → `packaging`, `minSdkVersion`/`targetSdkVersion` → `minSdk`/`targetSdk`, `kotlinOptions` → a `kotlin { compilerOptions { … } }` block, `kotlin-stdlib-jdk7` → `kotlin-stdlib`, and explicit `=` assignment for the seven properties Gradle 8.13 deprecates space-assignment on |
 | `gradle.properties` | `android.enableJetifier` off — nothing here uses a pre-androidx artifact |
 | `AndroidManifest.xml` | `android:enableOnBackInvokedCallback="false"` |
-| `MainActivity.kt` | fullscreen rewritten onto `WindowInsetsControllerCompat`; display-cutout mode set to `shortEdges` |
+| `MainActivity.kt` | **`registerReceiver` given an explicit export flag** — without it the app crashed on every launch; fullscreen rewritten onto `WindowInsetsControllerCompat`; display-cutout mode set to `shortEdges` |
 | `.forgejo/workflows/apk.yml` | SDK level folded into the toolchain cache key |
 
 ### Why `minSdk` moved to 21
@@ -139,6 +139,34 @@ old flags below API 30, so one code path covers `minSdk 21` upward.
 `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE` is the equivalent of the old
 `IMMERSIVE_STICKY`: an edge swipe reveals the bars translucently and they
 retreat by themselves, without resizing the surface under KOReader.
+
+### Why the event receiver needs an export flag
+
+This one is a crash, not a nicety. At targetSdk 34 or above KOReader died before
+drawing anything, showing only its own `CrashReportActivity`:
+
+```
+java.lang.SecurityException: One of RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED
+should be specified when a receiver isn't being registered exclusively for
+system broadcasts
+```
+
+Android 14 requires every runtime-registered receiver to declare whether it is
+exported, unless its filter holds only protected broadcasts. `EventReceiver`'s
+does not. Upstream has never hit this — it pins targetSdk 30, and no commit
+there has ever touched `RECEIVER_*`.
+
+**It must be `RECEIVER_EXPORTED`, and the difference is not cosmetic.**
+`ACTION_POWER_CONNECTED` and `ACTION_POWER_DISCONNECTED` are protected
+broadcasts only the system can send, but `DownloadManager.ACTION_DOWNLOAD_COMPLETE`
+is *not* protected and arrives from `com.android.providers.downloads` under a
+separate uid. `RECEIVER_NOT_EXPORTED` would register without complaint and then
+silently never deliver a finished download, breaking OPDS and Wallabag fetches
+with nothing in any log to explain it. Exporting costs nothing for the two power
+actions, because forging a protected broadcast raises `SecurityException`.
+
+If a future rebase drops this line, the symptom is "the app installs and then
+immediately crashes" — look here first.
 
 ### Why predictive back is switched off
 
