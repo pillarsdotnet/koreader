@@ -373,8 +373,25 @@ Three repositories are forked, each with the same two branches:
 | `pillarsdotnet/android-luajit-launcher` | the SDK level, the AGP 9 toolchain and the Android code changes |
 | `pillarsdotnet/koreader-base` | the NDK bump for 16 KB page support |
 
-- `master` — clean mirror of upstream, no local commits.
 - `main` — this fork's work. CI runs from here.
+- `master` — **local only; deliberately not pushed to Forgejo.** It tracks
+  `upstream/master` and carries no local commits, so the copy on Forgejo bought
+  nothing and cost a great deal: upstream's `.github/workflows/build.yml` runs
+  on a push to `master`, and its jobs ask for `macos-15`, `macos-13` and
+  `macos-latest`. No runner here offers those labels, so each push left jobs
+  queued that can never start and never time out — 49 of them had piled up by
+  2026-11-15, burying the real `APK` runs in the Actions tab and making it look
+  like the latest commits had not built at all. They had; the artifact was in
+  the package registry the whole time.
+
+  The rebase recipe below reads from `upstream`, never from `origin/master`, so
+  nothing needs the branch to exist here. If it is ever restored by accident,
+  `git push origin --delete master` is the fix, and
+  `git push origin upstream/master:refs/heads/master` would put it back.
+
+  `apk.yml` keeps `branches-ignore: [master]` as a second line of defence: it
+  stops *our* workflow running on a mirror branch, which is a separate question
+  from upstream's workflow running on it.
 
 To rebase onto a new upstream release:
 
