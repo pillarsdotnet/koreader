@@ -279,21 +279,43 @@ protocol is the one thing static comparison cannot settle.
 
 ### Third-party sources come from Forgejo, not GitHub
 
-The native build clones **21 third-party repositories** — `LuaJIT`, `lunasvg`,
-`minizip-ng`, `FBInk` and the rest — straight from github.com and gitlab.com.
+The native build pulls **59 third-party sources** straight from the internet,
+in two different ways:
+
+| Form | Count | Where from | Redirected by |
+| --- | --- | --- | --- |
+| `DOWNLOAD GIT` clone | 21 | 19 github.com, 2 gitlab.com | `git config insteadOf` |
+| `DOWNLOAD URL` archive | 38 | 31 github.com, 7 elsewhere | the `WGET` wrapper |
+
+(Two more `external_project` blocks build from in-tree sources and download
+nothing, which accounts for all 61.)
+
 None of that is cached. The Actions caches hold the NDK, the SDK and Gradle;
 ccache holds compiled objects, not source fetches. So an upstream outage fails
 the build no matter how warm everything is.
+
+**The two forms are easy to conflate, and doing so hides 38 of the 59.** A scan
+written for `DOWNLOAD GIT` finds nothing in an archive entry, because
+`DOWNLOAD URL <md5>` puts the checksum exactly where that pattern expects the
+URL. The first version of this work mirrored the 21 git repositories, reported
+the build independent of GitHub, and left 31 github.com archive downloads
+untouched — with a coverage check that called it complete.
 
 That is not hypothetical. Run 411 died four seconds into the native build with
 **35 HTTP 503s from github.com** across eight repositories, with all three
 caches restored and nothing wrong with the commit. A re-run minutes later was
 green.
 
-Each of the 21 is now a **pull mirror** under
+Each of the 21 repositories is now a **pull mirror** under
 [`koreader-thirdparty`](https://forgejo.bobbalisa.org/koreader-thirdparty),
-re-syncing from upstream every 8 hours, and the build is redirected onto them
-by `tools/use-forgejo-mirrors.sh`.
+re-syncing from upstream every 8 hours. The 38 archives (162 MB) live in that
+organisation's **generic package registry**, under
+`thirdparty-src/<first 16 hex of sha256(url)>/<basename>`. The URL hash is the
+key because the basenames collide hopelessly — GitHub tag archives are all
+named `v1.1.0.tar.gz`, `v0.24.2.tar.gz` and the like — and because deriving
+the slot from the URL alone means `tools/wget-mirror` needs no lookup table to
+keep in step. Every archive was checked against the MD5 the build pins before
+it was uploaded.
 
 **The redirection is `git config`, not a source edit.** Changing each
 `thirdparty/*/CMakeLists.txt` to name a mirror would conflict with
@@ -303,20 +325,31 @@ files byte-identical, so a rebase has nothing to collide with. The upstream
 side of each mapping is written without a trailing `.git`, because git matches
 `insteadOf` by prefix and the bare form then covers both spellings.
 
-Two things the script does that are easy to leave out:
+Archives go through `tools/wget-mirror`, set as `WGET` in the build step.
+`base/Makefile.defs` reads `$(or $(WGET),wget …)` and hands it to CMake as
+`set(WGET …)`, which `koenv.sh` interpolates into `download_archive` — so one
+environment variable redirects every archive fetch, again without editing a
+file upstream owns. A mirror miss logs and falls back to the original URL, so
+the wrapper can only ever add a source, never remove one; and the build
+MD5-checks each archive after fetching, so a wrong copy is caught by the build
+itself rather than compiled.
 
-- **It fails when `thirdparty` gains an unmirrored git URL.** Upstream adds and
-  drops dependencies; a mapping file that quietly misses one restores the exact
-  fragility this removes, and shows no symptom until github.com is next down.
-  Verified by planting a dependency pointing at an unmirrored URL and
-  confirming a red run — including the `# comment` after a revision that hid
-  `luasec` and `djvulibre` from the first version of the scan.
+Two things the scripts do that are easy to leave out:
+
+- **The check fails when `thirdparty` gains an unmirrored source, of either
+  kind.** Upstream adds and drops dependencies; a check that quietly misses one
+  restores the exact fragility this removes, and shows no symptom until
+  github.com is next down. Verified by planting both an unmirrored git URL and
+  an unmirrored archive and confirming a red run that lists both — including
+  the `# comment` after a revision that hid `luasec` and `djvulibre` from the
+  first version of the scan.
 - **It leaves this repository's own submodules alone.** `koreader-fonts`,
   `koreader-translations` and `test-data` still come from GitHub, because they
   are fetched by `actions/checkout`, not by the thirdparty machinery. They
   remain an exposure to a GitHub outage; mirroring them is a separate job.
 
-Run `./tools/use-forgejo-mirrors.sh` locally to get the same redirection,
+Run `./tools/use-forgejo-mirrors.sh` locally to get the same git redirection
+(and `export WGET=$PWD/tools/wget-mirror` for archives),
 `--check` to verify coverage without changing anything, and `--unset` to undo.
 Applying twice is safe.
 

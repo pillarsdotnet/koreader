@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Robert August Vincent II <pillarsdotnet@gmail.com>
+# Co-author: Claude Code.
+#
+# A wget that tries the Forgejo archive mirror first, then upstream.
+#
+# Used by setting WGET to this script. base/Makefile.defs line 256 reads
+#     override WGET := $(call ensure_exe_abspath,$(or $(WGET),wget ...))
+# so an exported WGET wins, and line 930 passes it through to CMake as
+# `set(WGET ...)`, which koenv.sh interpolates into download_archive. So one
+# environment variable redirects every archive fetch in the native build --
+# with no edit to any file koreader-base owns, and therefore nothing for
+# `git rebase upstream/master` to conflict with.
+#
+# WHY NOT just add mirror URLs to thirdparty/*/CMakeLists.txt: download_archive
+# does accept several URLs and tries each in turn, which would be the tidier
+# expression of the idea. It also means editing 38 files that upstream owns, in
+# a submodule whose entire workflow is rebasing onto upstream. That trade was
+# already made the other way for the 21 git sources; this keeps it consistent.
+#
+# MAPPING. The slot is derived from the URL alone, so no table has to be kept
+# in step: version = first 16 hex of sha256(url), filename = basename. The
+# basenames collide badly on their own -- GitHub tag archives are named
+# v1.1.0.tar.gz, v0.24.2.tar.gz and so on, and 38 archives produce far fewer
+# than 38 distinct basenames -- which is why the URL hash, not the name, is
+# the key.
+#
+# SAFETY. Falling back to upstream on any miss means this can only ever add a
+# source, never remove one: an archive that is not mirrored still downloads
+# exactly as before. The build MD5-checks every archive after fetching it
+# (koenv.sh download_archive), so a wrong or truncated mirror copy is caught
+# by the build itself rather than silently compiled.
+set -uo pipefail
+
+REAL_WGET=${REAL_WGET:-$(command -v wget)}
+SERVER=${FORGEJO_SERVER:-https://forgejo.bobbalisa.org}
+ORG=${FORGEJO_MIRROR_ORG:-koreader-thirdparty}
+PKG=${FORGEJO_MIRROR_PKG:-thirdparty-src}
+
+[ -n "$REAL_WGET" ] || { echo "wget-mirror: no wget on PATH" >&2; exit 127; }
+
+# Find the URL argument. It is the last argument that looks like one; every
+# other argument is a flag or a flag's value and is passed through untouched.
+url=
+for a in "$@"; do
+    case "$a" in http://*|https://*) url=$a ;; esac
+done
+
+# Nothing that looks like a URL: not ours to rewrite, hand it straight over.
+if [ -z "$url" ]; then
+    exec "$REAL_WGET" "$@"
+fi
+
+key=$(printf '%s' "$url" | sha256sum | cut -c1-16)
+file=${url##*/}
+mirror="$SERVER/api/packages/$ORG/generic/$PKG/$key/$file"
+
+# Rebuild the argument list with the mirror in place of the upstream URL.
+args=()
+for a in "$@"; do
+    if [ "$a" = "$url" ]; then args+=("$mirror"); else args+=("$a"); fi
+done
+
+if "$REAL_WGET" "${args[@]}"; then
+    exit 0
+fi
+
+echo "wget-mirror: mirror miss for $url (key $key), falling back upstream" >&2
+exec "$REAL_WGET" "$@"

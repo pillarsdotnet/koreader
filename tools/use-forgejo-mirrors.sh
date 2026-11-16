@@ -68,14 +68,16 @@ fi
 
 missing=$(
     python3 -I - "$TP" "$MAP" <<'PY'
-import re, sys, pathlib
+import re, sys, pathlib, hashlib, urllib.request, urllib.error
+import concurrent.futures as cf
 tp, mapfile = sys.argv[1], sys.argv[2]
-covered = []
-for line in open(mapfile):
-    line = line.strip()
-    if line and not line.startswith('#'):
-        covered.append(line.split()[0])
-found = {}
+SERVER, ORG, PKG = ("https://forgejo.bobbalisa.org",
+                    "koreader-thirdparty", "thirdparty-src")
+
+covered = [l.split()[0] for l in open(mapfile)
+           if l.strip() and not l.startswith('#')]
+
+git, arch = {}, {}
 for p in sorted(pathlib.Path(tp).glob('*/CMakeLists.txt')):
     # Strip comments first; a trailing "# v1.3.2" after the revision is what
     # hid luasec and djvulibre from an earlier version of this scan.
@@ -83,23 +85,45 @@ for p in sorted(pathlib.Path(tp).glob('*/CMakeLists.txt')):
                      p.read_text(errors='replace').splitlines())
     for m in re.finditer(r'DOWNLOAD\s+GIT\s+\S+\s+(https?://\S+)', text):
         u = m.group(1).rstrip(')').rstrip('/')
-        if u.endswith('.git'):
-            u = u[:-4]
-        found[u] = p.parent.name
-for u, mod in sorted(found.items(), key=lambda kv: kv[1]):
-    if not any(u == c for c in covered):
-        print(f"{mod}\t{u}")
+        git[u[:-4] if u.endswith('.git') else u] = p.parent.name
+    # Archives are a SEPARATE download path and were missed entirely the first
+    # time this was written: `DOWNLOAD URL <md5>` puts the checksum where a
+    # naive pattern expects the URL. 38 archives, 31 of them from github.com,
+    # went unmirrored while this script reported full coverage.
+    for m in re.finditer(r'DOWNLOAD\s+URL\s+\S+\s+(https?://\S+)', text):
+        arch[m.group(1).rstrip(')')] = p.parent.name
+
+for u, mod in sorted(git.items(), key=lambda kv: kv[1]):
+    if u not in covered:
+        print(f"{mod}\tgit\t{u}")
+
+def slot(u):
+    key = hashlib.sha256(u.encode()).hexdigest()[:16]
+    return f"{SERVER}/api/packages/{ORG}/generic/{PKG}/{key}/{u.rstrip('/').split('/')[-1]}"
+
+def present(item):
+    u, mod = item
+    try:
+        urllib.request.urlopen(
+            urllib.request.Request(slot(u), method="HEAD"), timeout=30)
+        return None
+    except Exception:
+        return f"{mod}\tarchive\t{u}"
+
+with cf.ThreadPoolExecutor(max_workers=8) as ex:
+    for r in sorted(filter(None, ex.map(present, arch.items()))):
+        print(r)
 PY
 )
 
 if [ -n "$missing" ]; then
-    echo "FATAL: third-party git sources with no Forgejo mirror:" >&2
-    printf '%s\n' "$missing" | sed 's/^/  /' >&2
+    echo "FATAL: third-party sources with no Forgejo mirror:" >&2
+    printf '%s\n' "$missing" | awk -F'\t' '{printf "  %-16s %-8s %s\n", $1, $2, $3}' >&2
     echo >&2
-    echo "Mirror each one, then add it to ${MAP#"$ROOT"/}:" >&2
-    printf '%s\n' "$missing" | awk -F'\t' '{n=$2; sub(/.*\//,"",n);
-        print "  " $2 " https://forgejo.bobbalisa.org/koreader-thirdparty/" n}' >&2
+    echo "A 'git' line needs a pull mirror plus an entry in ${MAP#"$ROOT"/};" >&2
+    echo "an 'archive' line needs uploading to the generic registry under" >&2
+    echo "  <sha256(url) first 16 hex>/<basename>   (see tools/wget-mirror)." >&2
     exit 1
 fi
 
-echo "coverage OK: every third-party git source has a mirror"
+echo "coverage OK: every third-party git source and archive has a mirror"
