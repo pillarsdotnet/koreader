@@ -393,11 +393,15 @@ Three repositories are forked, each with the same two branches:
   stops *our* workflow running on a mirror branch, which is a separate question
   from upstream's workflow running on it.
 
-  **The forked submodules need the same treatment**, because each carries its
-  own copy of upstream's `.github/workflows`. `koreader-base` is done;
-  `android-luajit-launcher` still has a `master` on Forgejo as of 2026-11-15.
-  Check with `git ls-remote --heads origin`, and confirm the branch is a pure
-  mirror before deleting it:
+  **The forked submodules needed the same treatment**, because each carried
+  its own copy of upstream's `.github/workflows`. All three repositories were
+  done on 2026-11-15: none of them has a `master` on Forgejo any more, and
+  `koreader-base` and `android-luajit-launcher` have no Actions runs at all,
+  which is the honest state for repositories that carry no workflow of their
+  own. `koreader` keeps only its own `apk.yml` history.
+
+  If a mirror branch ever reappears, check with `git ls-remote --heads origin`
+  and confirm it is a pure mirror before deleting it:
 
   ```sh
   git rev-list --count origin/master ^upstream/master   # must print 0
