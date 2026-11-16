@@ -393,6 +393,30 @@ Three repositories are forked, each with the same two branches:
   stops *our* workflow running on a mirror branch, which is a separate question
   from upstream's workflow running on it.
 
+  **The forked submodules need the same treatment**, because each carries its
+  own copy of upstream's `.github/workflows`. `koreader-base` is done;
+  `android-luajit-launcher` still has a `master` on Forgejo as of 2026-11-15.
+  Check with `git ls-remote --heads origin`, and confirm the branch is a pure
+  mirror before deleting it:
+
+  ```sh
+  git rev-list --count origin/master ^upstream/master   # must print 0
+  ```
+
+Two things to know before clearing runs that have already piled up:
+
+- **A run must be cancelled before it can be deleted.** Forgejo refuses to
+  delete one that has not finished, and reports that as HTTP **500** rather
+  than 400, so it reads like a server fault:
+  `cannot delete run 308 because it has not completed yet`. A `waiting` run
+  that no runner can claim never finishes on its own, so `POST .../cancel`
+  then `DELETE .../runs/{id}` — both answer 204. Deleting 49 runs without
+  cancelling first fails 49 times and changes nothing.
+- **A default branch cannot be deleted.** `koreader-base` had `master` as its
+  default on Forgejo, so the branch had to be reassigned first:
+  `PATCH /api/v1/repos/{owner}/{repo}` with `{"default_branch":"main"}`.
+  `koreader` already defaulted to `main`, which is why it needed no such step.
+
 To rebase onto a new upstream release:
 
 ```sh
