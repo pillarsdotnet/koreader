@@ -1,0 +1,31 @@
+# Upstream git source -> Forgejo pull mirror, one pair per line.
+#
+# Generated from base/thirdparty/*/CMakeLists.txt on 2026-11-15, and kept
+# honest by tools/use-forgejo-mirrors.sh, which fails when thirdparty
+# gains a git URL that is not listed here.
+#
+# The upstream side is written WITHOUT a trailing .git on purpose: git
+# matches insteadOf by prefix, so the bare form covers both spellings
+# (luasec and luasec.git) with one entry.
+
+https://gitlab.com/koreader/djvulibre https://forgejo.bobbalisa.org/koreader-thirdparty/djvulibre
+https://github.com/NiLuJe/FBInk https://forgejo.bobbalisa.org/koreader-thirdparty/FBInk
+https://github.com/koreader/pocketbook-inkview https://forgejo.bobbalisa.org/koreader-thirdparty/pocketbook-inkview
+https://github.com/koreader/KoboUSBMS https://forgejo.bobbalisa.org/koreader-thirdparty/KoboUSBMS
+https://github.com/lunarmodules/luafilesystem https://forgejo.bobbalisa.org/koreader-thirdparty/luafilesystem
+https://github.com/koreader/libk2pdfopt https://forgejo.bobbalisa.org/koreader-thirdparty/libk2pdfopt
+https://github.com/koreader/lj-wpaclient https://forgejo.bobbalisa.org/koreader-thirdparty/lj-wpaclient
+https://github.com/lvandeve/lodepng https://forgejo.bobbalisa.org/koreader-thirdparty/lodepng
+https://gitlab.com/koreader/lua-Spore https://forgejo.bobbalisa.org/koreader-thirdparty/lua-Spore
+https://github.com/msva/lua-htmlparser https://forgejo.bobbalisa.org/koreader-thirdparty/lua-htmlparser
+https://github.com/NiLuJe/lua-rapidjson https://forgejo.bobbalisa.org/koreader-thirdparty/lua-rapidjson
+https://github.com/LuaJIT/LuaJIT https://forgejo.bobbalisa.org/koreader-thirdparty/LuaJIT
+https://github.com/harningt/luajson https://forgejo.bobbalisa.org/koreader-thirdparty/luajson
+https://github.com/lunarmodules/luasec https://forgejo.bobbalisa.org/koreader-thirdparty/luasec
+https://github.com/lunarmodules/luasocket https://forgejo.bobbalisa.org/koreader-thirdparty/luasocket
+https://github.com/sammycage/lunasvg https://forgejo.bobbalisa.org/koreader-thirdparty/lunasvg
+https://github.com/zlib-ng/minizip-ng https://forgejo.bobbalisa.org/koreader-thirdparty/minizip-ng
+https://github.com/memononen/nanosvg https://forgejo.bobbalisa.org/koreader-thirdparty/nanosvg
+https://github.com/notmarek/openlipclua https://forgejo.bobbalisa.org/koreader-thirdparty/openlipclua
+https://github.com/famzah/popen-noshell https://forgejo.bobbalisa.org/koreader-thirdparty/popen-noshell
+https://github.com/kernelsauce/turbo https://forgejo.bobbalisa.org/koreader-thirdparty/turbo

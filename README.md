@@ -277,6 +277,49 @@ printed three `DEP0040` deprecation warnings. v5 and v6 contain no reference to
 punycode. Both were verified at runtime before adopting, because the cache
 protocol is the one thing static comparison cannot settle.
 
+### Third-party sources come from Forgejo, not GitHub
+
+The native build clones **21 third-party repositories** — `LuaJIT`, `lunasvg`,
+`minizip-ng`, `FBInk` and the rest — straight from github.com and gitlab.com.
+None of that is cached. The Actions caches hold the NDK, the SDK and Gradle;
+ccache holds compiled objects, not source fetches. So an upstream outage fails
+the build no matter how warm everything is.
+
+That is not hypothetical. Run 411 died four seconds into the native build with
+**35 HTTP 503s from github.com** across eight repositories, with all three
+caches restored and nothing wrong with the commit. A re-run minutes later was
+green.
+
+Each of the 21 is now a **pull mirror** under
+[`koreader-thirdparty`](https://forgejo.bobbalisa.org/koreader-thirdparty),
+re-syncing from upstream every 8 hours, and the build is redirected onto them
+by `tools/use-forgejo-mirrors.sh`.
+
+**The redirection is `git config`, not a source edit.** Changing each
+`thirdparty/*/CMakeLists.txt` to name a mirror would conflict with
+`git rebase upstream/master` forever, in a submodule whose entire workflow is
+rebasing onto upstream. `url.<mirror>.insteadOf <upstream>` keeps upstream's
+files byte-identical, so a rebase has nothing to collide with. The upstream
+side of each mapping is written without a trailing `.git`, because git matches
+`insteadOf` by prefix and the bare form then covers both spellings.
+
+Two things the script does that are easy to leave out:
+
+- **It fails when `thirdparty` gains an unmirrored git URL.** Upstream adds and
+  drops dependencies; a mapping file that quietly misses one restores the exact
+  fragility this removes, and shows no symptom until github.com is next down.
+  Verified by planting a dependency pointing at an unmirrored URL and
+  confirming a red run — including the `# comment` after a revision that hid
+  `luasec` and `djvulibre` from the first version of the scan.
+- **It leaves this repository's own submodules alone.** `koreader-fonts`,
+  `koreader-translations` and `test-data` still come from GitHub, because they
+  are fetched by `actions/checkout`, not by the thirdparty machinery. They
+  remain an exposure to a GitHub outage; mirroring them is a separate job.
+
+Run `./tools/use-forgejo-mirrors.sh` locally to get the same redirection,
+`--check` to verify coverage without changing anything, and `--unset` to undo.
+Applying twice is safe.
+
 ## Where the ceiling is now
 
 Nothing is outstanding. `targetSdk 37` is reached and the native libraries are
