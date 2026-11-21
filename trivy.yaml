@@ -5,6 +5,13 @@
 # from the repository root, so `trivy fs .` by hand and the APK workflow apply
 # the same exclusions -- which is the point. A local scan that reports 62
 # findings the workflow ignores teaches people to ignore the workflow.
+db:
+  # This instance's mirror, not ghcr.io or mirror.gcr.io. See the trivy-mirror
+  # repository next door. No tag -- trivy appends the schema version it wants
+  # (:2 today) by itself.
+  repository:
+    - forgejo.bobbalisa.org/pillarsdotnet/trivy-db
+
 scan:
   scanners:
     - vuln
