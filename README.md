@@ -356,8 +356,13 @@ Applying twice is safe.
 ### The vulnerability scan, and the 62 findings it ignores
 
 The workflow runs `trivy fs .` after the toolchain cache and before the
-build, so a finding fails in two minutes rather than forty. `trivy.yaml` at
-the repository root carries the settings — including `exit-code: 1`, so
+build, so a finding fails in two minutes rather than forty. The binary and
+the database both come from this instance — see
+[`trivy-mirror`](../trivy-mirror) — for the same reason the third-party
+sources do: otherwise this job reaches `github.com` for the binary and
+`ghcr.io` for a 142 MB database on every cold cache, which is the exposure
+the mirror work removed everywhere else. `trivy.yaml` at the repository root
+carries the settings — including `exit-code: 1`, so
 **any** finding at any severity fails, with no severity floor — and trivy
 reads that file automatically, so a bare `trivy fs .` by hand runs the same
 scan CI runs. A local scan that disagreed with the workflow would only teach
