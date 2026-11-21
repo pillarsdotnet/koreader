@@ -1,0 +1,36 @@
+# Copyright (c) 2026 Robert August Vincent II <pillarsdotnet@gmail.com>
+# Co-author: Claude Code.
+#
+# Scanner settings for this fork. trivy reads this file automatically when run
+# from the repository root, so `trivy fs .` by hand and the APK workflow apply
+# the same exclusions -- which is the point. A local scan that reports 62
+# findings the workflow ignores teaches people to ignore the workflow.
+scan:
+  scanners:
+    - vuln
+  skip-dirs:
+    # The auto-downloaded Android NDK, which koreader-base/.gitignore ignores
+    # (`/toolchain/android-ndk-r*`) because the build fetches it. It carries
+    # Google's own fetchartifact helper, whose poetry.lock pins aiohttp 3.8.4
+    # and idna 3.4 -- 62 findings on 2026-11-21, 15 of them high, and every
+    # one of them unreachable:
+    #
+    #   * the lock is not tracked by this repository or by koreader-base, so
+    #     there is nothing here to raise;
+    #   * aiohttp is not installed anywhere in the tree, only named by the
+    #     lock, so nothing vulnerable is present to run;
+    #   * nothing outside the NDK directory references fetchartifact or
+    #     fetch_artifact, so the build never invokes it;
+    #   * it is a Python library for pulling artifacts off Google's build
+    #     servers, and the APK is native code, Lua and Java -- it cannot
+    #     reach the package.
+    #
+    # Raising it would mean patching a vendor SDK tarball to fix code that
+    # never executes. Drop this entry if the NDK ever starts being tracked, or
+    # if something in the build starts using fetchartifact.
+    - base/toolchain
+
+# Any finding fails the run. There is no severity floor on purpose: the
+# standing rule for everything published out of this tree is zero findings,
+# low ones included.
+exit-code: 1

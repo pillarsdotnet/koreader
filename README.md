@@ -353,6 +353,41 @@ Run `./tools/use-forgejo-mirrors.sh` locally to get the same git redirection
 `--check` to verify coverage without changing anything, and `--unset` to undo.
 Applying twice is safe.
 
+### The vulnerability scan, and the 62 findings it ignores
+
+The workflow runs `trivy fs .` after the toolchain cache and before the
+build, so a finding fails in two minutes rather than forty. `trivy.yaml` at
+the repository root carries the settings — including `exit-code: 1`, so
+**any** finding at any severity fails, with no severity floor — and trivy
+reads that file automatically, so a bare `trivy fs .` by hand runs the same
+scan CI runs. A local scan that disagreed with the workflow would only teach
+people to ignore the workflow.
+
+It skips one directory, `base/toolchain`, and the reason is worth writing
+down because the number is alarming. The auto-downloaded Android NDK carries
+Google's own `fetchartifact` helper, whose `poetry.lock` pins `aiohttp`
+3.8.4 and `idna` 3.4: **62 findings on 2026-11-21, 15 of them high.** None
+of them is reachable.
+
+- The lock is not tracked by this repository or by `koreader-base`;
+  `koreader-base/.gitignore` ignores `/toolchain/android-ndk-r*` because the
+  build downloads it. There is nothing here to raise.
+- `aiohttp` is not installed anywhere in the tree. Only the lock naming it
+  exists, so nothing vulnerable is present to run.
+- Nothing outside the NDK directory references `fetchartifact` or
+  `fetch_artifact`, so the build never invokes it.
+- It is a Python library for pulling artifacts off Google's build servers,
+  and the APK is native code, Lua and Java. It cannot reach the package.
+
+Raising it would mean patching a vendor SDK tarball to fix code that never
+executes. Drop the entry if the NDK is ever tracked, or if something in the
+build starts using `fetchartifact`.
+
+The gate was proved to fail before being trusted: a planted
+`package-lock.json` pinning `lodash` 4.17.20 made the scan exit 1 with four
+advisories, and removing it returned exit 0. A scan that has only ever
+passed is not evidence of anything.
+
 ## Where the ceiling is now
 
 Nothing is outstanding. `targetSdk 37` is reached and the native libraries are
