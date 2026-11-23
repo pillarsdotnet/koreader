@@ -264,7 +264,7 @@ end
 
 function CalibreSync:addToMainMenu(menu_items)
     menu_items.calibresync = {
-        text = _("calibre sync"),
+        text = _("Sync position with calibre"),
         sorting_hint = "tools",
         sub_item_table = {
             { text = _("Server and account"),
