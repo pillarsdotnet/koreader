@@ -138,7 +138,7 @@ Two traps worth knowing if you ever invoke `apksigner` by hand:
 
 Raising the SDK level is one line; everything else below is what that line
 drags in. The first six rows are in the `luajit-launcher` submodule; the last
-three are in this repository.
+four are in this repository.
 
 | File | Change |
 | --- | --- |
@@ -146,11 +146,12 @@ three are in this repository.
 | `gradle/wrapper/gradle-wrapper.properties` | Gradle 8.6 → 9.9.1, with the distribution checksum pinned |
 | `app/build.gradle` | the `kotlin-android` plugin **removed** (AGP 9 has built-in Kotlin and errors if it is applied), `aaptOptions` → `androidResources`, `packagingOptions` → `packaging`, `kotlinOptions` → a `kotlin { compilerOptions { … } }` block, `kotlin-stdlib-jdk7` → `kotlin-stdlib`, the `applicationVariants` output-renaming block dropped, explicit `=` for every DSL property, and dependency versions qualified as `rootProject.ext.*` |
 | `gradle.properties` | `android.enableJetifier` off — nothing here uses a pre-androidx artifact |
-| `AndroidManifest.xml` | `android:enableOnBackInvokedCallback="false"` |
+| `AndroidManifest.xml` | `android:enableOnBackInvokedCallback="false"`; **`ACCESS_LOCAL_NETWORK` declared** — without it `targetSdk 37` cannot reach the LAN at all |
 | `MainActivity.kt` | **`registerReceiver` given an explicit export flag** — without it the app crashed on every launch; fullscreen rewritten onto `WindowInsetsControllerCompat`; display-cutout mode set to `shortEdges` |
 | `.forgejo/workflows/apk.yml` | caching rebuilt — see below; `actions/cache` at v6 |
 | `make/android.mk` | signs via `tools/sign-apk.sh` instead of the optional `uber-apk-signer`, and a signing failure now fails the build |
 | `tools/sign-apk.sh` | **new** — zipalign + apksigner with the SDK's own tools |
+| `tools/android-local-network.sh` | **new** — declares `ACCESS_LOCAL_NETWORK` in the manifest, and grants it on a device |
 
 ### Why `minSdk` moved to 24
 
@@ -231,6 +232,53 @@ targetSdk 36 turns the predictive back gesture on by default. KOReader's
 code, so there is no `OnBackInvokedCallback` to migrate to without reworking
 KOReader's own input path. Google documents the manifest opt-out as a migration
 bridge rather than a permanent setting, so expect to revisit this.
+
+### Why the local network permission had to be declared
+
+Android 17 (API 37) gates connections to private addresses behind
+`ACCESS_LOCAL_NETWORK`. Upstream pins `targetSdk 30` and never meets the gate;
+this fork sets 37, so **raising the SDK level is what introduced the problem.**
+It is not an upstream bug and there is nothing to report there.
+
+The failure mode is the reason this section exists. Nothing tells you what is
+wrong:
+
+- no permission prompt is ever shown,
+- no error reaches the app, because the request dies before a socket opens,
+- a packet capture on the destination shows **zero packets**,
+- the device's own shell reaches the same host fine, since the gate is
+  per-app and the shell uid is not gated,
+- and `dumpsys package` reports `granted=true` while denying, with
+  `REVOKED_COMPAT` in the flags as the only hint that the grant is overridden.
+
+Measured on a Pixel 9a running Android 17 on 2026-11-22: opening an OPDS
+catalog at `http://10.0.0.2:8080/opds` gave "Cannot get catalog", zero packets
+at the server, and a fresh `rejectTime` on the app-op at the moment of the tap.
+Chrome on the same device and the same network failed identically with
+`ERR_TOO_MANY_RETRIES`; its `chrome://net-export` log held 384
+`ERR_LOCAL_NETWORK_PERMISSION_MISSING` events against **zero** permission
+requests, which is what finally named the cause.
+
+Two fixes look like they work and do not:
+
+- `cmd appops set <pkg> ACCESS_LOCAL_NETWORK allow` **without `--uid`** flips a
+  package-level entry while a uid-level entry stays `ignore`. The command
+  succeeds and nothing changes.
+- On a build whose manifest does not declare the permission, the same command
+  exits 0 and silently leaves the mode at `ignore`. `pm grant` refuses outright.
+  There is no device-side fix; the manifest is the fix.
+
+`tools/android-local-network.sh` reports all of this, patches the manifest, and
+grants the permission on a connected device:
+
+```sh
+./tools/android-local-network.sh            # report, change nothing
+./tools/android-local-network.sh --patch    # add it to the manifest
+./tools/android-local-network.sh --grant    # grant it on a device
+```
+
+A build made before the manifest change cannot be repaired on the device, so
+`--grant` says so instead of appearing to succeed. Rebuild and reinstall first.
 
 ## CI build time
 
