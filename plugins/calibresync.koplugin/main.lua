@@ -227,15 +227,23 @@ end
 function CalibreSync:editSettings()
     local dialog
     dialog = MultiInputDialog:new{
-        title = _("calibre sync"),
+        title = _("Sync position with calibre"),
+        -- description, not hint: a hint is placeholder text and disappears
+        -- the moment a field has a value, so a dialog opened on saved
+        -- settings showed four unlabelled boxes.
         fields = {
             { text = self.settings:readSetting("server") or "https://",
-              hint = _("Server, e.g. https://books.example.org") },
-            { text = self.settings:readSetting("username") or "", hint = _("Username") },
+              description = _("Server address"),
+              hint = _("https://books.example.org") },
+            { text = self.settings:readSetting("username") or "",
+              description = _("calibre username"),
+              hint = _("Username") },
             { text = self.settings:readSetting("password") or "",
+              description = _("calibre password"),
               hint = _("Password"), text_type = "password" },
             { text = self.settings:readSetting("library") or "library",
-              hint = _("Library id (usually 'library')") },
+              description = _("Library id, as calibre names it (usually \"library\")"),
+              hint = _("library") },
         },
         buttons = {{
             { text = _("Cancel"), id = "close",
