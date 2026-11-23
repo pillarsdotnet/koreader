@@ -242,7 +242,7 @@ function CalibreSync:editSettings()
               description = _("calibre password"),
               hint = _("Password"), text_type = "password" },
             { text = self.settings:readSetting("library") or "library",
-              description = _("Library id, as calibre names it (usually \"library\")"),
+              description = _("calibre Library id (usually \"library\")"),
               hint = _("library") },
         },
         buttons = {{
