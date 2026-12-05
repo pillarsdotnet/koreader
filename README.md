@@ -555,15 +555,30 @@ Three repositories are forked, and two of them carry the same pair of branches:
 
   Forgejo reads `.github/workflows` as well as `.forgejo/workflows`, and this
   branch is upstream's tree, so it still carries upstream's workflow files.
-  What keeps them quiet is that none of their push filters match a branch
-  called `upstream`. Measured 2026-12-04, pushing this branch produced no runs
-  at all — while the same push in `braces` produced nine, because upstream's CI
-  there keys on a bare `push:` with no branch filter. Those nine passed in
-  three minutes, so the cost there is accepted rather than worked around.
+  Renaming it does **not** by itself keep them quiet — `koreader-base`'s
+  upstream `build.yml` is `on: [push, pull_request]`, with no branch filter at
+  all, and the manual push that created the branch there started two `macos-15`
+  jobs no runner can claim. They were cancelled and deleted the same day.
 
-  If queued macOS jobs ever do appear here, this branch is the cause. Cancel
-  each run before deleting it (see below) and fix the filter rather than
-  deleting the branch, because `rebase.yml` pushes it back on the next run.
+  **What keeps it quiet is that `rebase.yml` pushes with the job token, and a
+  job-token push creates no workflow runs at all.** Measured twice on
+  2026-12-04: a token force-push of `main` in `python-kasa` produced no runs,
+  not even `lint`, which has no filter; and a token push of `braces`'
+  `upstream` branch, whose upstream CI runs on a bare `push:`, restored the
+  branch and produced nothing, while the manual push that had rewound it
+  produced nine. So the branch is only dangerous when a **person** pushes it,
+  and nobody needs to — CI maintains it.
+
+  Push this branch by hand and you get the November pile-up back. If queued
+  macOS jobs do appear, that is the cause; cancel each run before deleting it
+  (see below), and do not delete the branch, because `rebase.yml` pushes it
+  back on the next run.
+
+  **A `waiting` run is invisible in the Actions task list.** The
+  `/actions/tasks` endpoint only reports runs a runner has picked up, so the
+  two stuck jobs above looked like "no runs at all" until
+  `/user/actions/runners/jobs` showed the queue. Check that endpoint, not the
+  task list, when asking whether a push started anything.
 
   `apk.yml` keeps `branches-ignore: [upstream]` as a second line of defence: it
   stops *our* workflow running on a mirror branch, which is a separate question
