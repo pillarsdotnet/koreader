@@ -611,10 +611,19 @@ Two things to know before clearing runs that have already piled up:
   `koreader` already defaulted to `main`, which is why it needed no such step.
 
 `rebase.yml` does this for `koreader` and `koreader-base` on every push to
-`main`, and fails the push when the replay conflicts. The submodule pointer is
-what conflicts: `base` is pinned to this fork's `koreader-base`, upstream moves
-it to a commit of its own, and the two have no merge base, so that one is
-always a person's to resolve. To do the whole set by hand:
+`main`, and fails the push when the replay conflicts.
+
+The submodule pointer used to be what conflicted, and no longer is. `base`
+pointed at `koreader-base`'s `ndkabi24`, which branched off before upstream's
+own `base` commit, so the two pointers had no merge base and git refused to
+merge them -- "Failed to merge submodule base (commits don't follow
+merge-base)" -- on every single replay. Repointing `base` at `koreader-base`'s
+`main` fixed it for good on 2026-12-04: `main` there sits directly on upstream
+`koreader-base`, which makes it a strict descendant of whatever `koreader`'s
+upstream pins, so the pointer now merges by fast-forward. `ndkabi24` carries
+the same three patches and is no longer referenced by anything.
+
+To do the whole set by hand:
 
 ```sh
 git fetch upstream --tags
