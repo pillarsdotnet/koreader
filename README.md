@@ -396,6 +396,28 @@ Two things the scripts do that are easy to leave out:
   are fetched by `actions/checkout`, not by the thirdparty machinery. They
   remain an exposure to a GitHub outage; mirroring them is a separate job.
 
+**The redirected fetches need credentials, because every repository on this
+instance is private.** `url.<mirror>.insteadOf` rewrites the URL and nothing
+more, so a redirected clone arrives unauthenticated and git asks for a
+username it has no way to read:
+
+```
+fatal: could not read Username for 'https://forgejo.bobbalisa.org'
+```
+
+`MIRROR_READ_TOKEN` supplies it, as an `extraheader` keyed on the
+`koreader-thirdparty` path rather than on the server. Scoping matters: the
+job's own checkout sets an `extraheader` for this same host, and git
+accumulates matching values rather than choosing one, so a server-wide key
+risks sending two `Authorization` headers on one request.
+
+The redirect landed 2026-11-15 and this gap went unnoticed until 2026-12-05,
+because a build whose runner workspace already held the third-party sources
+never fetched them. The three `actions/cache` entries cover the NDK, the SDK
+and Gradle -- not `thirdparty/*/build/downloads` -- so nothing in the cache
+explains it; a reused workspace does. Treat a green `APK` run as evidence the
+redirect works only when the run actually fetched something.
+
 **A `base` bump fires that check, and here is the fix.** Advancing the `base`
 submodule re-pins third-party versions, and a new version is a new URL, so a
 new slot: 2026-12-04 pointing `base` at `koreader-base`'s `main` bumped
@@ -670,12 +692,13 @@ exists. The submodules upstream owns outright — `l10n`, `resources/fonts`,
 
 ### CI secrets
 
-The `APK` workflow needs four Actions secrets:
+The `APK` workflow needs five Actions secrets:
 
 | Secret | What |
 | --- | --- |
 | `REGISTRY_TOKEN` | Forgejo token with `write:package` |
 | `SUBMODULE_TOKEN` | Forgejo token with `read:repository`, limited to this repository, `koreader-base` and `android-luajit-launcher` |
+| `MIRROR_READ_TOKEN` | Forgejo token with `read:repository`, limited to the 21 `koreader-thirdparty` mirrors |
 | `ANDROID_KEYSTORE_B64` | `base64 -w0 ~/.config/koreader-signing/koreader-release.jks` |
 | `ANDROID_KEYSTORE_PASS` | contents of `~/.config/koreader-signing/keystore-password` |
 
