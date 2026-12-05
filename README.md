@@ -529,7 +529,7 @@ nothing here is published to Play.
 
 ## Repository layout
 
-Three repositories are forked, each with the same two branches:
+Three repositories are forked, and two of them carry the same pair of branches:
 
 | Fork | Carries |
 | --- | --- |
@@ -537,38 +537,48 @@ Three repositories are forked, each with the same two branches:
 | `pillarsdotnet/android-luajit-launcher` | the SDK level, the AGP 9 toolchain and the Android code changes |
 | `pillarsdotnet/koreader-base` | the NDK bump for 16 KB page support |
 
-- `main` — this fork's work. CI runs from here.
-- `master` — **local only; deliberately not pushed to Forgejo.** It tracks
-  `upstream/master` and carries no local commits, so the copy on Forgejo bought
-  nothing and cost a great deal: upstream's `.github/workflows/build.yml` runs
-  on a push to `master`, and its jobs ask for `macos-15`, `macos-13` and
+- `main` — this fork's work. CI runs from here, and `rebase.yml` replays it
+  onto `upstream` on every push.
+- `upstream` — a pure mirror of `upstream/master`, carrying no local commits.
+  `rebase.yml` fast-forwards it from upstream before each replay, so it records
+  what upstream said the last time `main` moved.
+
+  **It is called `upstream` and not `master`, and the name is load-bearing.**
+  This branch was deleted from Forgejo on 2026-11-15, when it was still called
+  `master`: upstream's `doc_and_l10n_update.yml` runs on a push to `master`,
+  and jobs reached through `build.yml` ask for `macos-15`, `macos-13` and
   `macos-latest`. No runner here offers those labels, so each push left jobs
-  queued that can never start and never time out — 49 of them had piled up by
-  2026-11-15, burying the real `APK` runs in the Actions tab and making it look
-  like the latest commits had not built at all. They had; the artifact was in
-  the package registry the whole time.
+  queued that can never start and never time out — 49 of them had piled up,
+  burying the real `APK` runs in the Actions tab and making it look like the
+  latest commits had not built at all. They had; the artifact was in the
+  package registry the whole time.
 
-  The rebase recipe below reads from `upstream`, never from `origin/master`, so
-  nothing needs the branch to exist here. If it is ever restored by accident,
-  `git push origin --delete master` is the fix, and
-  `git push origin upstream/master:refs/heads/master` would put it back.
+  Forgejo reads `.github/workflows` as well as `.forgejo/workflows`, and this
+  branch is upstream's tree, so it still carries upstream's workflow files.
+  What keeps them quiet is that none of their push filters match a branch
+  called `upstream`. Measured 2026-12-04, pushing this branch produced no runs
+  at all — while the same push in `braces` produced nine, because upstream's CI
+  there keys on a bare `push:` with no branch filter. Those nine passed in
+  three minutes, so the cost there is accepted rather than worked around.
 
-  `apk.yml` keeps `branches-ignore: [master]` as a second line of defence: it
+  If queued macOS jobs ever do appear here, this branch is the cause. Cancel
+  each run before deleting it (see below) and fix the filter rather than
+  deleting the branch, because `rebase.yml` pushes it back on the next run.
+
+  `apk.yml` keeps `branches-ignore: [upstream]` as a second line of defence: it
   stops *our* workflow running on a mirror branch, which is a separate question
   from upstream's workflow running on it.
 
-  **The forked submodules needed the same treatment**, because each carried
-  its own copy of upstream's `.github/workflows`. All three repositories were
-  done on 2026-11-15: none of them has a `master` on Forgejo any more, and
-  `koreader-base` and `android-luajit-launcher` have no Actions runs at all,
-  which is the honest state for repositories that carry no workflow of their
-  own. `koreader` keeps only its own `apk.yml` history.
+  **The forked submodules carry the same two branches**, because each carried
+  its own copy of upstream's `.github/workflows` too. `koreader-base` was
+  renamed to this layout on 2026-12-04 and has the same `rebase.yml`.
+  `android-luajit-launcher` still has only `main`: it is not in
+  `~/src/forgejo`, so the sweep that renamed the others did not reach it.
 
-  If a mirror branch ever reappears, check with `git ls-remote --heads origin`
-  and confirm it is a pure mirror before deleting it:
+  To confirm the mirror branch is still a pure mirror:
 
   ```sh
-  git rev-list --count origin/master ^upstream/master   # must print 0
+  git rev-list --count origin/upstream ^upstream/master   # must print 0
   ```
 
 Two things to know before clearing runs that have already piled up:
@@ -585,7 +595,11 @@ Two things to know before clearing runs that have already piled up:
   `PATCH /api/v1/repos/{owner}/{repo}` with `{"default_branch":"main"}`.
   `koreader` already defaulted to `main`, which is why it needed no such step.
 
-To rebase onto a new upstream release:
+`rebase.yml` does this for `koreader` and `koreader-base` on every push to
+`main`, and fails the push when the replay conflicts. The submodule pointer is
+what conflicts: `base` is pinned to this fork's `koreader-base`, upstream moves
+it to a commit of its own, and the two have no merge base, so that one is
+always a person's to resolve. To do the whole set by hand:
 
 ```sh
 git fetch upstream --tags
