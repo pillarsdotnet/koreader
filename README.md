@@ -642,13 +642,40 @@ exists. The submodules upstream owns outright — `l10n`, `resources/fonts`,
 
 ### CI secrets
 
-The `APK` workflow needs three Actions secrets:
+The `APK` workflow needs four Actions secrets:
 
 | Secret | What |
 | --- | --- |
 | `REGISTRY_TOKEN` | Forgejo token with `write:package` |
+| `SUBMODULE_TOKEN` | Forgejo token with `read:repository`, limited to this repository, `koreader-base` and `android-luajit-launcher` |
 | `ANDROID_KEYSTORE_B64` | `base64 -w0 ~/.config/koreader-signing/koreader-release.jks` |
 | `ANDROID_KEYSTORE_PASS` | contents of `~/.config/koreader-signing/keystore-password` |
+
+`SUBMODULE_TOKEN` is set on this repository rather than on the account, because
+only this build needs it. **The job's own token cannot stand in for it.** It is
+scoped to the repository it runs in, and `base` and
+`platform/android/luajit-launcher` are two other private repositories, so the
+recursive checkout answered `remote: Forbidden` and HTTP 403 on both and the
+build failed before it compiled anything. That is what broke the `APK` job
+between 2026-11-23 and 2026-12-04.
+
+Create it with the repository list attached, so it cannot read the rest of the
+account:
+
+```sh
+curl -X POST -H "Authorization: token $FORGEJO_TOKEN" \
+  -H 'Content-Type: application/json' \
+  https://forgejo.bobbalisa.org/api/v1/admin/users/pillarsdotnet/tokens \
+  -d '{"name":"koreader-submodules","scopes":["read:repository"],
+       "repositories":[{"owner":"pillarsdotnet","name":"koreader"},
+                       {"owner":"pillarsdotnet","name":"koreader-base"},
+                       {"owner":"pillarsdotnet","name":"android-luajit-launcher"}]}'
+```
+
+Confirm the limit holds by pointing it at a fourth repository and checking it
+is refused — a token created without `repositories` reads everything this
+account owns, and nothing in the response says so except that field being
+null.
 
 A password pasted from that file carries its **trailing newline**, and
 `apksigner` counts the newline as part of the password — reporting only
