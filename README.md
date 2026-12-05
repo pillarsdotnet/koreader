@@ -396,6 +396,34 @@ Two things the scripts do that are easy to leave out:
   are fetched by `actions/checkout`, not by the thirdparty machinery. They
   remain an exposure to a GitHub outage; mirroring them is a separate job.
 
+**A `base` bump fires that check, and here is the fix.** Advancing the `base`
+submodule re-pins third-party versions, and a new version is a new URL, so a
+new slot: 2026-12-04 pointing `base` at `koreader-base`'s `main` bumped
+`certifi`, `mupdf`, `tesseract` and `zstd` and the build died at the check
+before compiling. The slots are keyed by URL, so the old ones stay valid and
+the registry accumulates -- 45 slots for the 38 archives the build currently
+pulls. Nothing needs pruning; a superseded slot costs disc and nothing else.
+
+Mirror each one the check names by downloading it, verifying it against the
+MD5 that `base/thirdparty/<pkg>/CMakeLists.txt` pins, and uploading it to the
+slot derived from the URL:
+
+```sh
+url=https://github.com/facebook/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz
+curl -sSLO "$url"
+md5sum "${url##*/}"          # must equal the MD5 in the CMakeLists
+curl -H "Authorization: token $FORGEJO_TOKEN" -X PUT --upload-file "${url##*/}" \
+  "https://forgejo.bobbalisa.org/api/packages/koreader-thirdparty/generic/thirdparty-src/$(printf '%s' "$url" | sha256sum | cut -c1-16)/${url##*/}"
+```
+
+**Verify the MD5 before uploading, not after.** The build checks it too, but a
+bad mirror copy then fails every build until someone notices, where checking
+here costs one command. Where a `CMakeLists` lists several URLs, mirror the
+first: `download_archive` tries them in order, so that is the one `wget` is
+handed first. Fetch the uploaded copy back and re-check its MD5 -- the slot is
+a hash of the URL, so a typo in the URL uploads successfully to a slot nothing
+will ever read.
+
 Run `./tools/use-forgejo-mirrors.sh` locally to get the same git redirection
 (and `export WGET=$PWD/tools/wget-mirror` for archives),
 `--check` to verify coverage without changing anything, and `--unset` to undo.
